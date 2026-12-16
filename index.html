@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Absensi Muda-Mudi Teluk Pucung</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -55,6 +55,29 @@
                     </select>
                 </div>
             </div>
+
+            <!-- === [SEMENTARA AKHIR TAHUN] Input nama manual (hapus blok ini setelah acara selesai) MULAI === -->
+            <div class="field is-hidden" id="fieldNamaManual">
+                <label class="sr-only" for="namaManual">Nama Lengkap</label>
+                <div class="input-group" id="boxNamaManual">
+                    <span class="input-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                            <circle cx="8.5" cy="7" r="4"/>
+                            <line x1="20" y1="8" x2="20" y2="14"/>
+                            <line x1="23" y1="11" x2="17" y2="11"/>
+                        </svg>
+                    </span>
+                    <input
+                        type="text"
+                        id="namaManual"
+                        maxlength="60"
+                        placeholder="Ketik Nama Lengkap"
+                        autocomplete="name"
+                    >
+                </div>
+            </div>
+            <!-- === [SEMENTARA AKHIR TAHUN] Input nama manual SELESAI === -->
 
             <div class="field">
                 <label class="sr-only" for="jenjang">Jenjang</label>
@@ -136,6 +159,6 @@
         <p id="pesan" role="status" aria-live="polite"></p>
     </main>
 
-    <script src="app.js"></script>
+    <script src="app.js?v=3"></script>
 </body>
 </html>
