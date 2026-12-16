@@ -8,6 +8,13 @@ const pesan = document.getElementById("pesan");
 const selectKelompok = document.getElementById("kelompok");
 const selectNama = document.getElementById("nama");
 const boxNama = document.getElementById("boxNama");
+// === [SEMENTARA AKHIR TAHUN] Elemen nama manual (ubah jadi false atau hapus blok ini setelah acara selesai) MULAI ===
+const FITUR_NAMA_MANUAL = true;
+const OPSI_NAMA_MANUAL = "__NAMA_MANUAL__";
+const fieldNamaManual = document.getElementById("fieldNamaManual");
+const boxNamaManual = document.getElementById("boxNamaManual");
+const inputNamaManual = document.getElementById("namaManual");
+// === [SEMENTARA AKHIR TAHUN] SELESAI ===
 const selectJenjang = document.getElementById("jenjang");
 const selectJk = document.getElementById("jk");
 const selectStatus = document.getElementById("status");
@@ -70,6 +77,7 @@ const dataNama = {
 };
 
 const STORAGE_KEY = "absensi_tp_harian_v1";
+const serverSudahAbsen = new Set();
 
 // Tanggal lokal (YYYY-MM-DD) supaya reset tepat jam 00:00 waktu setempat
 function getTanggalHariIni() {
@@ -99,22 +107,110 @@ function bacaLogHarian() {
 }
 
 function kunciNama(kelompok, nama) {
-  return `${kelompok}::${nama}`;
+  return `${String(kelompok).trim().toLowerCase()}::${String(nama).trim().toLowerCase()}`;
 }
 
 function sudahAbsenHariIni(kelompok, nama) {
   if (!kelompok || !nama) return false;
+  const key = kunciNama(kelompok, nama);
+  if (serverSudahAbsen.has(key)) return true;
   const log = bacaLogHarian();
-  return log[kunciNama(kelompok, nama)] === getTanggalHariIni();
+  for (const [savedKey, tgl] of Object.entries(log)) {
+    if (tgl === getTanggalHariIni() && savedKey.trim().toLowerCase() === key) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function simpanAbsenHariIni(kelompok, nama) {
+  const key = kunciNama(kelompok, nama);
+  serverSudahAbsen.add(key);
   try {
     const log = bacaLogHarian();
-    log[kunciNama(kelompok, nama)] = getTanggalHariIni();
+    log[key] = getTanggalHariIni();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(log));
   } catch {
     // Abaikan jika storage dibatasi browser
+  }
+}
+
+// === [SEMENTARA AKHIR TAHUN] Helper tampil/sembunyi input nama manual MULAI ===
+function formatNamaManual(teks) {
+  const bersihSpasi = bersih(teks).replace(/\s+/g, " ");
+  if (!bersihSpasi) return "";
+  return bersihSpasi === bersihSpasi.toLowerCase()
+    ? bersihSpasi.replace(/\b\w/g, (huruf) => huruf.toUpperCase())
+    : bersihSpasi;
+}
+
+function updateNamaManualState() {
+  if (!fieldNamaManual || !inputNamaManual || !boxNamaManual) return;
+  const pakaiManual = FITUR_NAMA_MANUAL && selectNama.value === OPSI_NAMA_MANUAL;
+  boxNamaManual.classList.remove("is-error");
+
+  if (pakaiManual) {
+    fieldNamaManual.classList.remove("is-hidden");
+    inputNamaManual.required = true;
+  } else {
+    fieldNamaManual.classList.add("is-hidden");
+    inputNamaManual.required = false;
+    inputNamaManual.value = "";
+  }
+}
+// === [SEMENTARA AKHIR TAHUN] SELESAI ===
+
+function renderOpsiNama(kelompok, selectedNama = "") {
+  if (!kelompok || !dataNama[kelompok]) {
+    resetNamaDropdown();
+    return;
+  }
+
+  selectNama.innerHTML = '<option value="" selected disabled hidden>Pilih Nama</option>';
+  dataNama[kelompok].forEach((nama) => {
+    const opt = document.createElement("option");
+    const sudah = sudahAbsenHariIni(kelompok, nama);
+    opt.value = nama;
+    opt.textContent = sudah ? `${nama} (Sudah absen hari ini)` : nama;
+    if (sudah) opt.disabled = true;
+    selectNama.appendChild(opt);
+  });
+
+  // === [SEMENTARA AKHIR TAHUN] Opsi nama manual di paling bawah dropdown Nama MULAI ===
+  if (FITUR_NAMA_MANUAL && fieldNamaManual) {
+    const optManual = document.createElement("option");
+    optManual.value = OPSI_NAMA_MANUAL;
+    optManual.textContent = "+ Tambah Nama Baru";
+    selectNama.appendChild(optManual);
+  }
+  // === [SEMENTARA AKHIR TAHUN] SELESAI ===
+
+  if (
+    selectedNama &&
+    (selectedNama === OPSI_NAMA_MANUAL || !sudahAbsenHariIni(kelompok, selectedNama))
+  ) {
+    selectNama.value = selectedNama;
+  }
+
+  selectNama.disabled = false;
+  boxNama.classList.remove("is-disabled");
+  syncSelectPlaceholder(selectNama);
+  updateNamaManualState();
+}
+
+async function sinkronkanAbsenDariServer() {
+  try {
+    const res = await fetch(`${URL_SHEET}?mode=sudahAbsen&t=${Date.now()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.status === "ok" && Array.isArray(data.sudahAbsen)) {
+      data.sudahAbsen.forEach((key) => serverSudahAbsen.add(String(key).trim().toLowerCase()));
+      if (selectKelompok.value) {
+        renderOpsiNama(selectKelompok.value, selectNama.value);
+      }
+    }
+  } catch {
+    // Tetap berjalan normal meski sinkronisasi awal gagal
   }
 }
 
@@ -135,6 +231,7 @@ function resetNamaDropdown(placeholderText = "Pilih kelompok dulu") {
   boxNama.classList.add("is-disabled");
   boxNama.classList.remove("is-error");
   syncSelectPlaceholder(selectNama);
+  updateNamaManualState();
 }
 
 function updateKeteranganState() {
@@ -173,25 +270,26 @@ allSelects.forEach((selectEl) => {
 
 // Pilih kelompok dulu baru nama muncul
 selectKelompok.addEventListener("change", function () {
-  const kelompok = this.value;
+  renderOpsiNama(this.value);
+});
 
-  if (kelompok && dataNama[kelompok]) {
-    selectNama.innerHTML = '<option value="" selected disabled hidden>Pilih Nama</option>';
-    dataNama[kelompok].forEach((nama) => {
-      const opt = document.createElement("option");
-      const sudah = sudahAbsenHariIni(kelompok, nama);
-      opt.value = nama;
-      opt.textContent = sudah ? `${nama} (Sudah absen hari ini)` : nama;
-      if (sudah) opt.disabled = true;
-      selectNama.appendChild(opt);
-    });
-    selectNama.disabled = false;
-    boxNama.classList.remove("is-disabled");
-    syncSelectPlaceholder(selectNama);
-  } else {
-    resetNamaDropdown();
+// === [SEMENTARA AKHIR TAHUN] Event buka/tutup kolom nama manual MULAI ===
+selectNama.addEventListener("change", () => {
+  updateNamaManualState();
+  if (FITUR_NAMA_MANUAL && selectNama.value === OPSI_NAMA_MANUAL && inputNamaManual) {
+    inputNamaManual.focus();
   }
 });
+
+if (inputNamaManual) {
+  inputNamaManual.addEventListener("input", () => {
+    if (bersih(inputNamaManual.value).length >= 3) {
+      boxNamaManual?.classList.remove("is-error");
+      if (pesan.classList.contains("is-error")) setPesan("");
+    }
+  });
+}
+// === [SEMENTARA AKHIR TAHUN] SELESAI ===
 
 // Kunci kolom keterangan kecuali memilih Izin
 selectStatus.addEventListener("change", () => {
@@ -216,12 +314,19 @@ inputKeterangan.addEventListener("input", () => {
 // Inisialisasi state awal halaman
 updateKeteranganState();
 allSelects.forEach(syncSelectPlaceholder);
+sinkronkanAbsenDariServer();
 
 // Kirim absen
-form.onsubmit = (e) => {
+form.onsubmit = async (e) => {
   e.preventDefault();
 
-  const nama = selectNama.value;
+  let nama = selectNama.value;
+  // === [SEMENTARA AKHIR TAHUN] Ambil nilai nama manual jika dipilih MULAI ===
+  const pakaiNamaManual = FITUR_NAMA_MANUAL && selectNama.value === OPSI_NAMA_MANUAL && inputNamaManual;
+  if (pakaiNamaManual) {
+    nama = formatNamaManual(inputNamaManual.value);
+  }
+  // === [SEMENTARA AKHIR TAHUN] SELESAI ===
   const kelompok = selectKelompok.value;
   const jenjang = selectJenjang.value;
   const jk = selectJk.value;
@@ -247,10 +352,19 @@ form.onsubmit = (e) => {
     return;
   }
 
+  // === [SEMENTARA AKHIR TAHUN] Validasi input nama manual MULAI ===
+  if (pakaiNamaManual && nama.length < 3) {
+    boxNamaManual?.classList.add("is-error");
+    setPesan("❌ Ketik nama lengkap minimal 3 karakter.", "is-error");
+    inputNamaManual.focus();
+    return;
+  }
+  // === [SEMENTARA AKHIR TAHUN] SELESAI ===
+
   if (sudahAbsenHariIni(kelompok, nama)) {
-    boxNama.classList.add("is-error");
+    (pakaiNamaManual ? boxNamaManual : boxNama)?.classList.add("is-error");
     setPesan(`⚠️ ${nama} sudah absen hari ini. Bisa absen lagi besok.`, "is-error");
-    selectNama.focus();
+    (pakaiNamaManual ? inputNamaManual : selectNama).focus();
     return;
   }
 
@@ -266,29 +380,58 @@ form.onsubmit = (e) => {
 
   const dataKirim = { mode: "absen", nama, kelompok, jenjang, jk, status, keterangan };
 
-  simpanAbsenHariIni(kelompok, nama);
-  setPesan(`✅ Berhasil! Absen ${nama} (${status}) masuk.`, "is-success");
-  form.reset();
-  resetNamaDropdown();
-  allSelects.forEach(syncSelectPlaceholder);
-  updateKeteranganState();
-
   btn.disabled = true;
-  btn.textContent = "Terkirim ✅";
+  btn.textContent = "Mengirim...";
+  setPesan("");
 
-  setTimeout(() => {
+  try {
+    const response = await fetch(URL_SHEET, {
+      method: "POST",
+      body: JSON.stringify(dataKirim)
+    });
+
+    const text = await response.text();
+    let result;
+    try {
+      result = JSON.parse(text);
+    } catch {
+      result = { status: text.trim() === "ok" ? "ok" : "error" };
+    }
+
+    if (result.status === "duplicate") {
+      simpanAbsenHariIni(kelompok, nama);
+      renderOpsiNama(kelompok, pakaiNamaManual ? OPSI_NAMA_MANUAL : "");
+      (pakaiNamaManual ? boxNamaManual : boxNama)?.classList.add("is-error");
+      setPesan(`⚠️ ${result.message || `${nama} sudah absen hari ini. Bisa absen lagi besok.`}`, "is-error");
+      btn.disabled = false;
+      btn.textContent = "Kirim Absen";
+      (pakaiNamaManual ? inputNamaManual : selectNama).focus();
+      return;
+    }
+
+    if (result.status !== "ok") {
+      setPesan(`❌ ${result.message || "Gagal mengirim absen. Silakan coba lagi."}`, "is-error");
+      btn.disabled = false;
+      btn.textContent = "Kirim Absen";
+      return;
+    }
+
+    simpanAbsenHariIni(kelompok, nama);
+    setPesan(`✅ Berhasil! Absen ${nama} (${status}) masuk.`, "is-success");
+    form.reset();
+    resetNamaDropdown();
+    allSelects.forEach(syncSelectPlaceholder);
+    updateKeteranganState();
+
+    btn.textContent = "Terkirim ✅";
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "Kirim Absen";
+      setPesan("");
+    }, 3000);
+  } catch {
+    setPesan("❌ Gagal terhubung ke server. Periksa internet lalu coba lagi.", "is-error");
     btn.disabled = false;
     btn.textContent = "Kirim Absen";
-    setPesan("");
-  }, 3000);
-
-  // Kirim ke Google Sheet
-  try {
-    const blob = new Blob([JSON.stringify(dataKirim)], { type: "text/plain" });
-    if (!navigator.sendBeacon(URL_SHEET, blob)) {
-      fetch(URL_SHEET, { method: "POST", body: blob, mode: "no-cors", keepalive: true });
-    }
-  } catch (err) {
-    fetch(URL_SHEET, { method: "POST", body: JSON.stringify(dataKirim), mode: "no-cors", keepalive: true });
   }
 };
