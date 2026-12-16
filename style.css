@@ -111,6 +111,12 @@ body {
   margin-top: 0;
 }
 
+/* === [SEMENTARA AKHIR TAHUN] Style sembunyikan kolom nama manual MULAI === */
+.field.is-hidden {
+  display: none;
+}
+/* === [SEMENTARA AKHIR TAHUN] SELESAI === */
+
 .input-group {
   position: relative;
   display: flex;
