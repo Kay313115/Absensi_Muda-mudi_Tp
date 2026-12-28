@@ -200,7 +200,8 @@ function renderOpsiNama(kelompok, selectedNama = "") {
 
 async function sinkronkanAbsenDariServer() {
   try {
-    const res = await fetch(`${URL_SHEET}?mode=sudahAbsen&t=${Date.now()}`);
+    // DIUBAH SATU KATA: sudahAbsen jadi sudahAbsenSemua, biar yang di arsip ikut kehitung
+    const res = await fetch(`${URL_SHEET}?mode=sudahAbsenSemua&t=${Date.now()}`);
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.status === "ok" && Array.isArray(data.sudahAbsen)) {
@@ -435,3 +436,14 @@ form.onsubmit = async (e) => {
     btn.textContent = "Kirim Absen";
   }
 };
+
+// ===== TAMBAHAN BARU: sinkron ulang daftar sudah absen, biar sama di semua perangkat =====
+selectKelompok.addEventListener("change", sinkronkanAbsenDariServer);
+window.addEventListener("focus", sinkronkanAbsenDariServer);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) sinkronkanAbsenDariServer();
+});
+setInterval(() => {
+  if (!document.hidden) sinkronkanAbsenDariServer();
+}, 10000);
+// ===== AKHIR TAMBAHAN BARU =====
