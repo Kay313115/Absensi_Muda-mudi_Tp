@@ -78,6 +78,11 @@ const dataNama = {
 
 const STORAGE_KEY = "absensi_tp_harian_v1";
 const serverSudahAbsen = new Set();
+let pesanTimer = null;
+let sedangKirimKeServer = 0;
+// === PERBAIKAN KEDIP: penanda render terakhir + render tertunda ===
+let tandaRenderTerakhir = "";
+let renderTertunda = false;
 
 // Tanggal lokal (YYYY-MM-DD) supaya reset tepat jam 00:00 waktu setempat
 function getTanggalHariIni() {
@@ -135,6 +140,18 @@ function simpanAbsenHariIni(kelompok, nama) {
   }
 }
 
+function hapusAbsenHariIni(kelompok, nama) {
+  const key = kunciNama(kelompok, nama);
+  serverSudahAbsen.delete(key);
+  try {
+    const log = bacaLogHarian();
+    delete log[key];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(log));
+  } catch {
+    // Abaikan jika storage dibatasi browser
+  }
+}
+
 // === [SEMENTARA AKHIR TAHUN] Helper tampil/sembunyi input nama manual MULAI ===
 function formatNamaManual(teks) {
   const bersihSpasi = bersih(teks).replace(/\s+/g, " ");
@@ -166,7 +183,31 @@ function renderOpsiNama(kelompok, selectedNama = "") {
     return;
   }
 
+  // === PERBAIKAN KEDIP MULAI ===
+  // Jangan bangun ulang option kalo isinya sama persis kayak sebelumnya
+  const daftarSudah = dataNama[kelompok].filter((n) => sudahAbsenHariIni(kelompok, n));
+  const tanda = [kelompok, selectedNama, ...daftarSudah].join("|");
+  if (tanda === tandaRenderTerakhir && selectNama.options.length > 1) return;
+
+  // Dropdown lagi dibuka/difokusin: tunda render, jangan ganggu
+  if (document.activeElement === selectNama) {
+    renderTertunda = true;
+    return;
+  }
+  tandaRenderTerakhir = tanda;
+  // === PERBAIKAN KEDIP SELESAI ===
+
   selectNama.innerHTML = '<option value="" selected disabled hidden>Pilih Nama</option>';
+
+  // === [SEMENTARA AKHIR TAHUN] Opsi nama manual di paling atas dropdown Nama MULAI ===
+  if (FITUR_NAMA_MANUAL && fieldNamaManual) {
+    const optManual = document.createElement("option");
+    optManual.value = OPSI_NAMA_MANUAL;
+    optManual.textContent = "+ Tambah Nama Baru";
+    selectNama.appendChild(optManual);
+  }
+  // === [SEMENTARA AKHIR TAHUN] SELESAI ===
+
   dataNama[kelompok].forEach((nama) => {
     const opt = document.createElement("option");
     const sudah = sudahAbsenHariIni(kelompok, nama);
@@ -175,15 +216,6 @@ function renderOpsiNama(kelompok, selectedNama = "") {
     if (sudah) opt.disabled = true;
     selectNama.appendChild(opt);
   });
-
-  // === [SEMENTARA AKHIR TAHUN] Opsi nama manual di paling bawah dropdown Nama MULAI ===
-  if (FITUR_NAMA_MANUAL && fieldNamaManual) {
-    const optManual = document.createElement("option");
-    optManual.value = OPSI_NAMA_MANUAL;
-    optManual.textContent = "+ Tambah Nama Baru";
-    selectNama.appendChild(optManual);
-  }
-  // === [SEMENTARA AKHIR TAHUN] SELESAI ===
 
   if (
     selectedNama &&
@@ -200,11 +232,13 @@ function renderOpsiNama(kelompok, selectedNama = "") {
 
 async function sinkronkanAbsenDariServer() {
   try {
-    // DIUBAH SATU KATA: sudahAbsen jadi sudahAbsenSemua, biar yang di arsip ikut kehitung
     const res = await fetch(`${URL_SHEET}?mode=sudahAbsenSemua&t=${Date.now()}`);
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.status === "ok" && Array.isArray(data.sudahAbsen)) {
+      if (sedangKirimKeServer === 0) {
+        serverSudahAbsen.clear();
+      }
       data.sudahAbsen.forEach((key) => serverSudahAbsen.add(String(key).trim().toLowerCase()));
       if (selectKelompok.value) {
         renderOpsiNama(selectKelompok.value, selectNama.value);
@@ -220,12 +254,17 @@ function syncSelectPlaceholder(selectEl) {
 }
 
 function setPesan(teks, tipe = "") {
+  if (pesanTimer) {
+    clearTimeout(pesanTimer);
+    pesanTimer = null;
+  }
   pesan.textContent = teks;
   pesan.classList.remove("is-error", "is-success");
   if (tipe) pesan.classList.add(tipe);
 }
 
 function resetNamaDropdown(placeholderText = "Pilih kelompok dulu") {
+  tandaRenderTerakhir = ""; // PERBAIKAN KEDIP: biar render berikutnya gak ke-skip
   selectNama.innerHTML = `<option value="" selected disabled hidden>${placeholderText}</option>`;
   selectNama.value = "";
   selectNama.disabled = true;
@@ -317,8 +356,53 @@ updateKeteranganState();
 allSelects.forEach(syncSelectPlaceholder);
 sinkronkanAbsenDariServer();
 
-// Kirim absen
-form.onsubmit = async (e) => {
+// Kirim ke server di background supaya user tidak menunggu jeda
+async function kirimKeServerBackground(dataKirim) {
+  sedangKirimKeServer++;
+  try {
+    const response = await fetch(URL_SHEET, {
+      method: "POST",
+      body: JSON.stringify(dataKirim),
+      keepalive: true
+    });
+
+    const text = await response.text();
+    let result;
+    try {
+      result = JSON.parse(text);
+    } catch {
+      result = { status: text.trim() === "ok" ? "ok" : "error" };
+    }
+
+    if (result.status === "duplicate") {
+      simpanAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+      if (selectKelompok.value === dataKirim.kelompok) {
+        renderOpsiNama(dataKirim.kelompok);
+      }
+      setPesan(`⚠️ ${result.message || `${dataKirim.nama} sudah absen hari ini. Bisa absen lagi besok.`}`, "is-error");
+      return;
+    }
+
+    if (result.status !== "ok") {
+      hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+      if (selectKelompok.value === dataKirim.kelompok) {
+        renderOpsiNama(dataKirim.kelompok);
+      }
+      setPesan(`❌ ${result.message || "Gagal menyimpan absen. Silakan kirim ulang."}`, "is-error");
+    }
+  } catch {
+    hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+    if (selectKelompok.value === dataKirim.kelompok) {
+      renderOpsiNama(dataKirim.kelompok);
+    }
+    setPesan(`❌ Gagal terhubung ke server untuk absen ${dataKirim.nama}. Periksa internet lalu kirim ulang.`, "is-error");
+  } finally {
+    sedangKirimKeServer = Math.max(0, sedangKirimKeServer - 1);
+  }
+}
+
+// Kirim absen (langsung tampil berhasil tanpa jeda)
+form.onsubmit = (e) => {
   e.preventDefault();
 
   let nama = selectNama.value;
@@ -381,60 +465,21 @@ form.onsubmit = async (e) => {
 
   const dataKirim = { mode: "absen", nama, kelompok, jenjang, jk, status, keterangan };
 
-  btn.disabled = true;
-  btn.textContent = "Mengirim...";
-  setPesan("");
+  // Langsung kunci nama & tampilkan sukses tanpa menunggu respon server
+  simpanAbsenHariIni(kelompok, nama);
+  setPesan(`✅ Berhasil! Absen ${nama} (${status}) masuk.`, "is-success");
+  form.reset();
+  resetNamaDropdown();
+  allSelects.forEach(syncSelectPlaceholder);
+  updateKeteranganState();
 
-  try {
-    const response = await fetch(URL_SHEET, {
-      method: "POST",
-      body: JSON.stringify(dataKirim)
-    });
-
-    const text = await response.text();
-    let result;
-    try {
-      result = JSON.parse(text);
-    } catch {
-      result = { status: text.trim() === "ok" ? "ok" : "error" };
-    }
-
-    if (result.status === "duplicate") {
-      simpanAbsenHariIni(kelompok, nama);
-      renderOpsiNama(kelompok, pakaiNamaManual ? OPSI_NAMA_MANUAL : "");
-      (pakaiNamaManual ? boxNamaManual : boxNama)?.classList.add("is-error");
-      setPesan(`⚠️ ${result.message || `${nama} sudah absen hari ini. Bisa absen lagi besok.`}`, "is-error");
-      btn.disabled = false;
-      btn.textContent = "Kirim Absen";
-      (pakaiNamaManual ? inputNamaManual : selectNama).focus();
-      return;
-    }
-
-    if (result.status !== "ok") {
-      setPesan(`❌ ${result.message || "Gagal mengirim absen. Silakan coba lagi."}`, "is-error");
-      btn.disabled = false;
-      btn.textContent = "Kirim Absen";
-      return;
-    }
-
-    simpanAbsenHariIni(kelompok, nama);
-    setPesan(`✅ Berhasil! Absen ${nama} (${status}) masuk.`, "is-success");
-    form.reset();
-    resetNamaDropdown();
-    allSelects.forEach(syncSelectPlaceholder);
-    updateKeteranganState();
-
-    btn.textContent = "Terkirim ✅";
-    setTimeout(() => {
-      btn.disabled = false;
-      btn.textContent = "Kirim Absen";
+  pesanTimer = setTimeout(() => {
+    if (pesan.classList.contains("is-success")) {
       setPesan("");
-    }, 3000);
-  } catch {
-    setPesan("❌ Gagal terhubung ke server. Periksa internet lalu coba lagi.", "is-error");
-    btn.disabled = false;
-    btn.textContent = "Kirim Absen";
-  }
+    }
+  }, 3000);
+
+  kirimKeServerBackground(dataKirim);
 };
 
 // ===== TAMBAHAN BARU: sinkron ulang daftar sudah absen, biar sama di semua perangkat =====
@@ -442,6 +487,14 @@ selectKelompok.addEventListener("change", sinkronkanAbsenDariServer);
 window.addEventListener("focus", sinkronkanAbsenDariServer);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) sinkronkanAbsenDariServer();
+});
+// PERBAIKAN KEDIP: render yang ditunda jalan pas dropdown selesai dipake
+selectNama.addEventListener("blur", () => {
+  if (renderTertunda && selectKelompok.value) {
+    renderTertunda = false;
+    tandaRenderTerakhir = "";
+    renderOpsiNama(selectKelompok.value, selectNama.value);
+  }
 });
 setInterval(() => {
   if (!document.hidden) sinkronkanAbsenDariServer();
