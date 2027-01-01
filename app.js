@@ -8,7 +8,7 @@ const pesan = document.getElementById("pesan");
 const selectKelompok = document.getElementById("kelompok");
 const selectNama = document.getElementById("nama");
 const boxNama = document.getElementById("boxNama");
-// === [SEMENTARA AKHIR TAHUN] Elemen nama manual (ubah jadi false atau hapus blok ini setelah acara selesai) MULAI ===
+// === [SEMENTARA AKHIR TAHUN] Elemen nama manual
 const FITUR_NAMA_MANUAL = true;
 const OPSI_NAMA_MANUAL = "__NAMA_MANUAL__";
 const fieldNamaManual = document.getElementById("fieldNamaManual");
@@ -22,13 +22,14 @@ const boxKeterangan = document.getElementById("boxKeterangan");
 const inputKeterangan = document.getElementById("keterangan");
 const lockBadge = document.getElementById("lockBadge");
 const hintKeterangan = document.getElementById("hintKeterangan");
+// === [BARU] Kolom tanggal, buat nulis Alfa susulan ===
+const inputTanggal = document.getElementById("tanggalAbsen");
 
 const allSelects = [selectKelompok, selectNama, selectJenjang, selectJk, selectStatus];
 
 // Bersihkan tag HTML dari input
 const bersih = (t) => t.replace(/<[^>]*>/g, "").trim();
 
-// Data nama mumi Teluk Pucung
 const dataNama = {
   "Kelompok 1": [
     "Adnan Sulton M", "Anisa Bianca", "Apriliyani", "Al Drige",
@@ -83,6 +84,8 @@ let sedangKirimKeServer = 0;
 // === PERBAIKAN KEDIP: penanda render terakhir + render tertunda ===
 let tandaRenderTerakhir = "";
 let renderTertunda = false;
+// === [BARU] Tanggal yang lagi dipilih, default hari ini ===
+let tanggalAktif = getTanggalHariIni();
 
 // Tanggal lokal (YYYY-MM-DD) supaya reset tepat jam 00:00 waktu setempat
 function getTanggalHariIni() {
@@ -91,6 +94,11 @@ function getTanggalHariIni() {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+// === [BARU] Ambil tanggal dari kolom tanggal, kalo kosong pake hari ini ===
+function tanggalDipilih() {
+  return (inputTanggal && inputTanggal.value) || getTanggalHariIni();
 }
 
 function bacaLogHarian() {
@@ -119,6 +127,8 @@ function sudahAbsenHariIni(kelompok, nama) {
   if (!kelompok || !nama) return false;
   const key = kunciNama(kelompok, nama);
   if (serverSudahAbsen.has(key)) return true;
+  // === [BARU] Catatan lokal cuma berlaku buat hari ini ===
+  if (tanggalAktif !== getTanggalHariIni()) return false;
   const log = bacaLogHarian();
   for (const [savedKey, tgl] of Object.entries(log)) {
     if (tgl === getTanggalHariIni() && savedKey.trim().toLowerCase() === key) {
@@ -128,9 +138,11 @@ function sudahAbsenHariIni(kelompok, nama) {
   return false;
 }
 
-function simpanAbsenHariIni(kelompok, nama) {
+function simpanAbsenHariIni(kelompok, nama, tanggal = tanggalAktif) {
   const key = kunciNama(kelompok, nama);
-  serverSudahAbsen.add(key);
+  if (tanggal === tanggalAktif) serverSudahAbsen.add(key);
+  // === [BARU] Tanggal kemarin gak masuk catatan lokal ===
+  if (tanggal !== getTanggalHariIni()) return;
   try {
     const log = bacaLogHarian();
     log[key] = getTanggalHariIni();
@@ -140,9 +152,10 @@ function simpanAbsenHariIni(kelompok, nama) {
   }
 }
 
-function hapusAbsenHariIni(kelompok, nama) {
+function hapusAbsenHariIni(kelompok, nama, tanggal = tanggalAktif) {
   const key = kunciNama(kelompok, nama);
-  serverSudahAbsen.delete(key);
+  if (tanggal === tanggalAktif) serverSudahAbsen.delete(key);
+  if (tanggal !== getTanggalHariIni()) return;
   try {
     const log = bacaLogHarian();
     delete log[key];
@@ -184,12 +197,11 @@ function renderOpsiNama(kelompok, selectedNama = "") {
   }
 
   // === PERBAIKAN KEDIP MULAI ===
-  // Jangan bangun ulang option kalo isinya sama persis kayak sebelumnya
   const daftarSudah = dataNama[kelompok].filter((n) => sudahAbsenHariIni(kelompok, n));
-  const tanda = [kelompok, selectedNama, ...daftarSudah].join("|");
+  // === [BARU] Tanggal ikut jadi penanda render ===
+  const tanda = [tanggalAktif, kelompok, selectedNama, ...daftarSudah].join("|");
   if (tanda === tandaRenderTerakhir && selectNama.options.length > 1) return;
 
-  // Dropdown lagi dibuka/difokusin: tunda render, jangan ganggu
   if (document.activeElement === selectNama) {
     renderTertunda = true;
     return;
@@ -208,11 +220,14 @@ function renderOpsiNama(kelompok, selectedNama = "") {
   }
   // === [SEMENTARA AKHIR TAHUN] SELESAI ===
 
+  // === [BARU] Labelnya ngikutin tanggal yang dipilih ===
+  const labelTanggal = tanggalAktif === getTanggalHariIni() ? "hari ini" : tanggalAktif;
+
   dataNama[kelompok].forEach((nama) => {
     const opt = document.createElement("option");
     const sudah = sudahAbsenHariIni(kelompok, nama);
     opt.value = nama;
-    opt.textContent = sudah ? `${nama} (Sudah absen hari ini)` : nama;
+    opt.textContent = sudah ? `${nama} (Sudah absen ${labelTanggal})` : nama;
     if (sudah) opt.disabled = true;
     selectNama.appendChild(opt);
   });
@@ -231,15 +246,20 @@ function renderOpsiNama(kelompok, selectedNama = "") {
 }
 
 async function sinkronkanAbsenDariServer() {
+  // === [BARU] Minta daftar sudah absen buat tanggal yang dipilih ===
+  const tgl = tanggalDipilih();
   try {
-    const res = await fetch(`${URL_SHEET}?mode=sudahAbsenSemua&t=${Date.now()}`);
+    const res = await fetch(`${URL_SHEET}?mode=sudahAbsenSemua&tanggal=${tgl}&t=${Date.now()}`);
     if (!res.ok) return;
     const data = await res.json();
+    if (tgl !== tanggalDipilih()) return;
+    tanggalAktif = tgl;
     if (data && data.status === "ok" && Array.isArray(data.sudahAbsen)) {
       if (sedangKirimKeServer === 0) {
         serverSudahAbsen.clear();
       }
       data.sudahAbsen.forEach((key) => serverSudahAbsen.add(String(key).trim().toLowerCase()));
+      tandaRenderTerakhir = "";
       if (selectKelompok.value) {
         renderOpsiNama(selectKelompok.value, selectNama.value);
       }
@@ -264,7 +284,7 @@ function setPesan(teks, tipe = "") {
 }
 
 function resetNamaDropdown(placeholderText = "Pilih kelompok dulu") {
-  tandaRenderTerakhir = ""; // PERBAIKAN KEDIP: biar render berikutnya gak ke-skip
+  tandaRenderTerakhir = "";
   selectNama.innerHTML = `<option value="" selected disabled hidden>${placeholderText}</option>`;
   selectNama.value = "";
   selectNama.disabled = true;
@@ -312,6 +332,20 @@ allSelects.forEach((selectEl) => {
 selectKelompok.addEventListener("change", function () {
   renderOpsiNama(this.value);
 });
+
+// === [BARU] Ganti tanggal: daftar kekunci dimuat ulang ===
+if (inputTanggal) {
+  inputTanggal.value = getTanggalHariIni();
+  inputTanggal.max = getTanggalHariIni();
+  inputTanggal.addEventListener("change", () => {
+    if (!inputTanggal.value) inputTanggal.value = getTanggalHariIni();
+    tanggalAktif = inputTanggal.value;
+    serverSudahAbsen.clear();
+    tandaRenderTerakhir = "";
+    if (selectKelompok.value) renderOpsiNama(selectKelompok.value);
+    sinkronkanAbsenDariServer();
+  });
+}
 
 // === [SEMENTARA AKHIR TAHUN] Event buka/tutup kolom nama manual MULAI ===
 selectNama.addEventListener("change", () => {
@@ -375,23 +409,23 @@ async function kirimKeServerBackground(dataKirim) {
     }
 
     if (result.status === "duplicate") {
-      simpanAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+      simpanAbsenHariIni(dataKirim.kelompok, dataKirim.nama, dataKirim.tanggal);
       if (selectKelompok.value === dataKirim.kelompok) {
         renderOpsiNama(dataKirim.kelompok);
       }
-      setPesan(`⚠️ ${result.message || `${dataKirim.nama} sudah absen hari ini. Bisa absen lagi besok.`}`, "is-error");
+      setPesan(`⚠️ ${result.message || `${dataKirim.nama} sudah absen di tanggal itu.`}`, "is-error");
       return;
     }
 
     if (result.status !== "ok") {
-      hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+      hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama, dataKirim.tanggal);
       if (selectKelompok.value === dataKirim.kelompok) {
         renderOpsiNama(dataKirim.kelompok);
       }
       setPesan(`❌ ${result.message || "Gagal menyimpan absen. Silakan kirim ulang."}`, "is-error");
     }
   } catch {
-    hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama);
+    hapusAbsenHariIni(dataKirim.kelompok, dataKirim.nama, dataKirim.tanggal);
     if (selectKelompok.value === dataKirim.kelompok) {
       renderOpsiNama(dataKirim.kelompok);
     }
@@ -417,6 +451,8 @@ form.onsubmit = (e) => {
   const jk = selectJk.value;
   const status = selectStatus.value;
   const keterangan = status === "Izin" ? bersih(inputKeterangan.value) : "";
+  // === [BARU] Tanggal yang dipilih ikut dikirim ===
+  const tanggal = tanggalDipilih();
 
   // Tandai field yang belum dipilih
   let adaKosong = false;
@@ -448,7 +484,7 @@ form.onsubmit = (e) => {
 
   if (sudahAbsenHariIni(kelompok, nama)) {
     (pakaiNamaManual ? boxNamaManual : boxNama)?.classList.add("is-error");
-    setPesan(`⚠️ ${nama} sudah absen hari ini. Bisa absen lagi besok.`, "is-error");
+    setPesan(`⚠️ ${nama} sudah absen di tanggal itu.`, "is-error");
     (pakaiNamaManual ? inputNamaManual : selectNama).focus();
     return;
   }
@@ -463,12 +499,14 @@ form.onsubmit = (e) => {
     return;
   }
 
-  const dataKirim = { mode: "absen", nama, kelompok, jenjang, jk, status, keterangan };
+  const dataKirim = { mode: "absen", nama, kelompok, jenjang, jk, status, keterangan, tanggal };
 
   // Langsung kunci nama & tampilkan sukses tanpa menunggu respon server
-  simpanAbsenHariIni(kelompok, nama);
+  simpanAbsenHariIni(kelompok, nama, tanggal);
   setPesan(`✅ Berhasil! Absen ${nama} (${status}) masuk.`, "is-success");
   form.reset();
+  // === [BARU] Tanggal jangan ikut kereset ===
+  if (inputTanggal) inputTanggal.value = tanggal;
   resetNamaDropdown();
   allSelects.forEach(syncSelectPlaceholder);
   updateKeteranganState();
