@@ -219,6 +219,28 @@ body {
   opacity: 1;
 }
 
+/* === [BARU] Kolom tanggal MULAI === */
+.input-group input[type="date"] {
+  cursor: pointer;
+  color-scheme: light;
+  min-height: 20px;
+  text-align: left;
+}
+
+/* Ikon kalender bawaan browser, dibikin senada sama ikon hijau di kiri */
+.input-group input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.45;
+  filter: invert(32%) sepia(62%) saturate(1200%) hue-rotate(105deg);
+  transition: opacity 0.2s;
+}
+
+.input-group input[type="date"]:hover::-webkit-calendar-picker-indicator,
+.input-group input[type="date"]:focus::-webkit-calendar-picker-indicator {
+  opacity: 0.85;
+}
+/* === [BARU] Kolom tanggal SELESAI === */
+
 .lock-badge {
   font-size: 13px;
   line-height: 1;
