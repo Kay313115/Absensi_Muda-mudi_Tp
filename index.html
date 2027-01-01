@@ -19,6 +19,21 @@
         </header>
 
         <form id="formAbsen" novalidate>
+            <!-- === [BARU] Kolom tanggal, buat nulis Tanpa Keterangan susulan MULAI === -->
+            <div class="field">
+                <label class="sr-only" for="tanggalAbsen">Tanggal Absen</label>
+                <div class="input-group">
+                    <span class="input-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="4" width="18" height="18" rx="2"/>
+                            <path d="M16 2v4M8 2v4M3 10h18"/>
+                        </svg>
+                    </span>
+                    <input type="date" id="tanggalAbsen" required>
+                </div>
+            </div>
+            <!-- === [BARU] Kolom tanggal SELESAI === -->
+
             <div class="field">
                 <label class="sr-only" for="kelompok">Kelompok</label>
                 <div class="input-group">
@@ -31,7 +46,7 @@
                         </svg>
                     </span>
                     <select id="kelompok" class="is-placeholder" required>
-                        <option value="" selected disabled hidden>Pilih Kelompok</option>
+                        <option value="" selected disabled hidden>Kelompok</option>
                         <option value="Kelompok 1">Kelompok 1</option>
                         <option value="Kelompok 2">Kelompok 2</option>
                         <option value="Kelompok 3">Kelompok 3</option>
@@ -51,7 +66,7 @@
                         </svg>
                     </span>
                     <select id="nama" class="is-placeholder" required disabled>
-                        <option value="" selected disabled hidden>Silahkan pilih kelompok dahulu</option>
+                        <option value="" selected disabled hidden>Silahkan pilih kelompok dahulu </option>
                     </select>
                 </div>
             </div>
@@ -104,7 +119,7 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="8" r="4"/>
                             <path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>
-                        </svg>
+                        </select>
                     </span>
                     <select id="jk" class="is-placeholder" required>
                         <option value="" selected disabled hidden>Jenis Kelamin</option>
@@ -159,6 +174,6 @@
         <p id="pesan" role="status" aria-live="polite"></p>
     </main>
 
-    <script src="app.js?v=3"></script>
+    <script src="app.js?v=4"></script>
 </body>
 </html>
